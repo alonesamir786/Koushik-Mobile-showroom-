@@ -72,8 +72,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       repository.internetAvailability.collect { isOnline ->
         val wasOnline = _uiState.value.isInternetAvailable
         _uiState.update { it.copy(isInternetAvailable = isOnline) }
-        if (isOnline && !wasOnline && repository.isSupabaseConnected && _uiState.value.currentUser != null) {
-          syncData()
+        if (!isOnline && wasOnline) {
+          observeJob?.cancel()
+          backStack.clear()
+          _uiState.update {
+            it.copy(
+              currentUser = null,
+              users = emptyList(),
+              attendance = emptyList(),
+              screen = AppScreen.Login,
+              errorMessage = "Internet is required to use the app."
+            )
+          }
+        } else if (isOnline && !wasOnline && repository.isSupabaseConnected) {
+          initializeApp()
         }
       }
     }
@@ -88,8 +100,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private fun initializeApp() {
     viewModelScope.launch {
       _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+      if (!repository.isInternetAvailable || !repository.isSupabaseConnected) {
+        _uiState.update {
+          it.copy(
+            screen = AppScreen.Login,
+            currentUser = null,
+            users = emptyList(),
+            attendance = emptyList(),
+            isBusy = false,
+            errorMessage = if (!repository.isInternetAvailable) {
+              "Internet is required to use the app."
+            } else {
+              "Online service is not configured."
+            }
+          )
+        }
+        return@launch
+      }
       val remembered = repository.lastRememberedUserId()
-      val hasUsers = repository.hasAnyUser()
+      val hasUsers = when (val result = repository.hasAnyUser()) {
+        is AppResult.Success -> result.data
+        is AppResult.Error -> {
+          _uiState.update {
+            it.copy(
+              screen = AppScreen.Login,
+              rememberedUserId = remembered,
+              isBusy = false,
+              errorMessage = result.message
+            )
+          }
+          return@launch
+        }
+      }
       if (!hasUsers) {
         _uiState.update {
           it.copy(
@@ -458,11 +500,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
               screen = AppScreen.Dashboard,
               isBusy = false,
-              successMessage = if (!repository.isInternetAvailable && repository.isSupabaseConnected) {
-                stringsFor(_uiState.value.language).attendanceSavedOffline
-              } else if (!repository.isInternetAvailable) {
-                stringsFor(_uiState.value.language).attendanceSavedLocalOnly
-              } else if (isCheckOut) {
+              successMessage = if (isCheckOut) {
                 "Checked out! Working time: ${DateUtils.formatDuration(res.data.totalDurationMinutes)}"
               } else {
                 "Checked in at ${DateUtils.formatTime(res.data.checkInTimeMillis)}"
@@ -494,7 +532,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         is AppResult.Success -> _uiState.update {
           it.copy(
             isBusy = false,
-            successMessage = if (repository.isSupabaseConnected) "Synced with Supabase" else "Local data refreshed"
+            successMessage = "Synced with Supabase"
           )
         }
         is AppResult.Error -> _uiState.update { it.copy(isBusy = false, errorMessage = res.message) }

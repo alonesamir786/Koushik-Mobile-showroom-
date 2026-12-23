@@ -41,7 +41,8 @@ class SupabaseRemoteDataSource(
     get() = baseUrl.startsWith("https://") &&
       !baseUrl.contains("MY_SUPABASE") &&
       anonKey.isNotBlank() &&
-      !anonKey.contains("MY_SUPABASE")
+      !anonKey.contains("MY_SUPABASE") &&
+      !anonKey.startsWith("sb_secret_")
 
   private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
   private val jpegMediaType = "image/jpeg".toMediaType()
@@ -249,7 +250,11 @@ class SupabaseRemoteDataSource(
         val request = Request.Builder()
           .url(url)
           .addHeader("apikey", anonKey)
-          .addHeader("Authorization", "Bearer $anonKey")
+          .apply {
+            if (!anonKey.startsWith("sb_publishable_")) {
+              addHeader("Authorization", "Bearer $anonKey")
+            }
+          }
           .addHeader("x-upsert", "true")
           .post(localFile.asRequestBody(jpegMediaType))
           .build()
@@ -273,7 +278,11 @@ class SupabaseRemoteDataSource(
       val request = Request.Builder()
         .url("$baseUrl/rest/v1/rpc/$functionName")
         .addHeader("apikey", anonKey)
-        .addHeader("Authorization", "Bearer $anonKey")
+        .apply {
+          if (!anonKey.startsWith("sb_publishable_")) {
+            addHeader("Authorization", "Bearer $anonKey")
+          }
+        }
         .addHeader("Content-Type", "application/json")
         .post(payload.toString().toRequestBody(jsonMediaType))
         .build()
