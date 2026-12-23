@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                 language = state.language,
                 isSupabaseConnected = state.isSupabaseConnected,
                 isBusy = state.isBusy,
+                isInternetAvailable = state.isInternetAvailable,
                 onToggleLanguage = vm::toggleLanguage,
                 onRoleSelected = vm::refreshSuggestedId,
                 onSubmit = vm::completeFirstRunSetup
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 language = state.language,
                 isSupabaseConnected = state.isSupabaseConnected,
                 isBusy = state.isBusy,
+                isInternetAvailable = state.isInternetAvailable,
                 onToggleLanguage = vm::toggleLanguage,
                 onLogin = vm::login,
                 onForgotPassword = { vm.navigateTo(AppScreen.ForgotPassword) }
@@ -114,6 +116,7 @@ class MainActivity : ComponentActivity() {
                     attendance = state.attendance,
                     language = state.language,
                     isSupabaseConnected = state.isSupabaseConnected,
+                    isInternetAvailable = state.isInternetAvailable,
                     onToggleLanguage = vm::toggleLanguage,
                     onRefresh = vm::syncData,
                     onOpenProfile = vm::openProfile,

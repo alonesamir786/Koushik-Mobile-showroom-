@@ -18,6 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -40,7 +41,8 @@ class SupabaseRemoteDataSource(
     get() = baseUrl.startsWith("https://") &&
       !baseUrl.contains("MY_SUPABASE") &&
       anonKey.isNotBlank() &&
-      !anonKey.contains("MY_SUPABASE")
+      !anonKey.contains("MY_SUPABASE") &&
+      !anonKey.startsWith("sb_secret_")
 
   private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
   private val jpegMediaType = "image/jpeg".toMediaType()
@@ -188,7 +190,9 @@ class SupabaseRemoteDataSource(
     lat: Double,
     lng: Double,
     accuracy: Double,
-    address: String
+    address: String,
+    attendanceId: String,
+    eventTimeMillis: Long
   ): AppResult<AttendanceRecord> {
     val payload = JSONObject()
       .put("p_token", token)
@@ -198,6 +202,8 @@ class SupabaseRemoteDataSource(
       .put("p_lng", lng)
       .put("p_accuracy", accuracy)
       .put("p_address", address)
+      .put("p_attendance_id", attendanceId)
+      .put("p_client_time", formatIsoTimestamp(eventTimeMillis))
     return callRpcRaw("kms_check_in", payload) { body -> parseAttendance(JSONObject(body)) }
   }
 
@@ -208,7 +214,9 @@ class SupabaseRemoteDataSource(
     lat: Double,
     lng: Double,
     accuracy: Double,
-    address: String
+    address: String,
+    attendanceId: String,
+    eventTimeMillis: Long
   ): AppResult<AttendanceRecord> {
     val payload = JSONObject()
       .put("p_token", token)
@@ -218,6 +226,8 @@ class SupabaseRemoteDataSource(
       .put("p_lng", lng)
       .put("p_accuracy", accuracy)
       .put("p_address", address)
+      .put("p_attendance_id", attendanceId)
+      .put("p_client_time", formatIsoTimestamp(eventTimeMillis))
     return callRpcRaw("kms_check_out", payload) { body -> parseAttendance(JSONObject(body)) }
   }
 
@@ -240,7 +250,11 @@ class SupabaseRemoteDataSource(
         val request = Request.Builder()
           .url(url)
           .addHeader("apikey", anonKey)
-          .addHeader("Authorization", "Bearer $anonKey")
+          .apply {
+            if (!anonKey.startsWith("sb_publishable_")) {
+              addHeader("Authorization", "Bearer $anonKey")
+            }
+          }
           .addHeader("x-upsert", "true")
           .post(localFile.asRequestBody(jpegMediaType))
           .build()
@@ -264,7 +278,11 @@ class SupabaseRemoteDataSource(
       val request = Request.Builder()
         .url("$baseUrl/rest/v1/rpc/$functionName")
         .addHeader("apikey", anonKey)
-        .addHeader("Authorization", "Bearer $anonKey")
+        .apply {
+          if (!anonKey.startsWith("sb_publishable_")) {
+            addHeader("Authorization", "Bearer $anonKey")
+          }
+        }
         .addHeader("Content-Type", "application/json")
         .post(payload.toString().toRequestBody(jsonMediaType))
         .build()
@@ -338,6 +356,11 @@ class SupabaseRemoteDataSource(
     }
     return null
   }
+
+  private fun formatIsoTimestamp(timestampMillis: Long): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+      timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date(timestampMillis))
 
   private fun extractErrorMessage(body: String, fallback: String): String {
     return runCatching {

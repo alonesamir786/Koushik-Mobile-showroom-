@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
@@ -59,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +100,7 @@ fun RoleDashboardScreen(
   attendance: List<AttendanceRecord>,
   language: AppLanguage,
   isSupabaseConnected: Boolean,
+  isInternetAvailable: Boolean,
   onToggleLanguage: () -> Unit,
   onRefresh: () -> Unit,
   onOpenProfile: (String) -> Unit,
@@ -113,6 +118,7 @@ fun RoleDashboardScreen(
       attendance = attendance,
       language = language,
       isSupabaseConnected = isSupabaseConnected,
+      isInternetAvailable = isInternetAvailable,
       onToggleLanguage = onToggleLanguage,
       onRefresh = onRefresh,
       onOpenProfile = { onOpenProfile(currentUser.userId) },
@@ -126,6 +132,7 @@ fun RoleDashboardScreen(
       attendance = attendance,
       language = language,
       isSupabaseConnected = isSupabaseConnected,
+      isInternetAvailable = isInternetAvailable,
       onToggleLanguage = onToggleLanguage,
       onRefresh = onRefresh,
       onOpenProfile = onOpenProfile,
@@ -147,6 +154,7 @@ private fun AdminDashboardScreen(
   attendance: List<AttendanceRecord>,
   language: AppLanguage,
   isSupabaseConnected: Boolean,
+  isInternetAvailable: Boolean,
   onToggleLanguage: () -> Unit,
   onRefresh: () -> Unit,
   onOpenProfile: (String) -> Unit,
@@ -311,7 +319,7 @@ private fun AdminDashboardScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
-              BackendStatusBadge(isSupabase = isSupabaseConnected)
+              BackendStatusBadge(isSupabase = isSupabaseConnected, isOnline = isInternetAvailable)
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconButton(onClick = onRefresh, modifier = Modifier.testTag("dashboard_refresh_button")) {
                   Icon(Icons.Outlined.Refresh, contentDescription = strings.refresh)
@@ -372,6 +380,9 @@ private fun AdminDashboardScreen(
                   Spacer(Modifier.width(6.dp))
                   Text(strings.myProfile, fontWeight = FontWeight.SemiBold)
                 }
+                ApkDownloadButton(
+                  modifier = Modifier.fillMaxWidth().testTag("download_apk_button")
+                )
 
                 if (currentUser.role == UserRole.OWNER) {
                   Text(
@@ -445,12 +456,12 @@ private fun AdminDashboardScreen(
               }
             }
 
-            if (currentUser.role == UserRole.OWNER) {
+            if (AuthorizationPolicy.canExportReports(currentUser)) {
               item {
                 OutlinedButton(
                   onClick = onOpenReports,
                   shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("owner_reports_button")
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("reports_button")
                 ) {
                   Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(8.dp))
@@ -599,6 +610,7 @@ private fun StaffDashboardScreen(
   attendance: List<AttendanceRecord>,
   language: AppLanguage,
   isSupabaseConnected: Boolean,
+  isInternetAvailable: Boolean,
   onToggleLanguage: () -> Unit,
   onRefresh: () -> Unit,
   onOpenProfile: () -> Unit,
@@ -627,7 +639,7 @@ private fun StaffDashboardScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          BackendStatusBadge(isSupabase = isSupabaseConnected)
+          BackendStatusBadge(isSupabase = isSupabaseConnected, isOnline = isInternetAvailable)
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRefresh) {
               Icon(Icons.Outlined.Refresh, contentDescription = strings.refresh)
@@ -676,6 +688,9 @@ private fun StaffDashboardScreen(
               Spacer(Modifier.width(6.dp))
               Text(strings.myProfile, fontWeight = FontWeight.SemiBold)
             }
+            ApkDownloadButton(
+              modifier = Modifier.fillMaxWidth().testTag("staff_download_apk_button")
+            )
           }
         }
       }
@@ -879,6 +894,24 @@ private fun ManagedUserCard(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun ApkDownloadButton(modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  val strings = LocalAppStrings.current
+  OutlinedButton(
+    onClick = {
+      val url = "https://raw.githubusercontent.com/alonesamir786/Koushik-Mobile-showroom-/main/apk-download/Koushik-Mobile-APK/app-debug.apk"
+      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    },
+    shape = RoundedCornerShape(12.dp),
+    modifier = modifier
+  ) {
+    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text(strings.downloadApk, fontWeight = FontWeight.SemiBold)
   }
 }
 

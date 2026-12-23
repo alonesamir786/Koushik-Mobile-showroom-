@@ -24,6 +24,9 @@ interface UserDao {
   @Query("SELECT userId FROM users")
   suspend fun getAllUserIds(): List<String>
 
+  @Query("SELECT * FROM users WHERE userId IN (:userIds)")
+  suspend fun getUsersByIds(userIds: List<String>): List<UserEntity>
+
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertUser(user: UserEntity)
 
@@ -59,6 +62,9 @@ interface AttendanceDao {
 
   @Query("SELECT * FROM attendance WHERE id = :id LIMIT 1")
   suspend fun getById(id: String): AttendanceEntity?
+
+  @Query("SELECT * FROM attendance WHERE checkInSynced = 0 OR checkOutSynced = 0 ORDER BY attendanceDate ASC, checkInTimeMillis ASC")
+  suspend fun getPendingSync(): List<AttendanceEntity>
 
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insert(entity: AttendanceEntity)

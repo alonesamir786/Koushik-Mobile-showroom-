@@ -44,18 +44,20 @@ jobs:
             echo "Generated fresh debug.keystore"
           fi
 
-      - name: Configure optional Supabase public env
+      - name: Configure required Supabase public env
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
-            printf "SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env
-            echo "Configured .env from GitHub Secrets"
-          else
-            cp .env.example .env
-            echo "No Supabase secrets set; building with local database defaults"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::SUPABASE_URL and SUPABASE_ANON_KEY must be configured to build the online-only APK."
+            exit 1
           fi
+          printf "SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env
+          echo "Configured Supabase values from GitHub Secrets."
+
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug APK
         run: |

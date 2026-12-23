@@ -2,7 +2,7 @@ package com.example.core
 
 /**
  * Centralized Role-Based Access Control (RBAC) policy mirroring the PostgreSQL
- * SECURITY DEFINER / RLS rules in supabase/migrations/001_koushik_mobile_schema.sql.
+ * SECURITY DEFINER / RLS rules in supabase/migrations.
  * Enforced in both the UI visibility layer AND repository mutation guards.
  */
 object AuthorizationPolicy {
@@ -16,14 +16,14 @@ object AuthorizationPolicy {
   fun canCreateRole(actor: UserProfile, targetRole: UserRole): Boolean =
     when (actor.role) {
       UserRole.OWNER -> targetRole == UserRole.MANAGER || targetRole == UserRole.STAFF
-      UserRole.MANAGER -> targetRole == UserRole.STAFF
+      UserRole.MANAGER -> targetRole == UserRole.MANAGER || targetRole == UserRole.STAFF
       UserRole.STAFF -> false
     }
 
   fun creatableRoles(actor: UserProfile): List<UserRole> =
     when (actor.role) {
       UserRole.OWNER -> listOf(UserRole.STAFF, UserRole.MANAGER)
-      UserRole.MANAGER -> listOf(UserRole.STAFF)
+      UserRole.MANAGER -> listOf(UserRole.STAFF, UserRole.MANAGER)
       UserRole.STAFF -> emptyList()
     }
 
@@ -32,7 +32,7 @@ object AuthorizationPolicy {
     if (actor.userId == target.userId) return false
     return when (actor.role) {
       UserRole.OWNER -> target.role == UserRole.MANAGER || target.role == UserRole.STAFF
-      UserRole.MANAGER -> target.role == UserRole.STAFF
+      UserRole.MANAGER -> target.role == UserRole.MANAGER || target.role == UserRole.STAFF
       UserRole.STAFF -> false
     }
   }
@@ -42,7 +42,7 @@ object AuthorizationPolicy {
     if (actor.userId == target.userId) return false
     return when (actor.role) {
       UserRole.OWNER -> target.role == UserRole.MANAGER || target.role == UserRole.STAFF
-      UserRole.MANAGER -> target.role == UserRole.STAFF
+      UserRole.MANAGER -> target.role == UserRole.MANAGER || target.role == UserRole.STAFF
       UserRole.STAFF -> false
     }
   }
@@ -51,7 +51,7 @@ object AuthorizationPolicy {
     if (actor.userId == target.userId) return true
     return when (actor.role) {
       UserRole.OWNER -> true
-      UserRole.MANAGER -> target.role == UserRole.STAFF
+      UserRole.MANAGER -> true
       UserRole.STAFF -> false
     }
   }

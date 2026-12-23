@@ -10,9 +10,11 @@ import com.example.core.AppResult
 import com.example.core.AttendanceRecord
 import com.example.core.AuthorizationPolicy
 import com.example.core.DateUtils
+import com.example.core.INITIAL_OWNER_USER_ID
 import com.example.core.LocationSnapshot
 import com.example.core.UserProfile
 import com.example.core.UserRole
+import com.example.core.stringsFor
 import com.example.data.AttendanceRepository
 import com.example.data.local.PreferencesManager
 import kotlinx.coroutines.Job
@@ -43,6 +45,7 @@ data class MainUiState(
   val rememberedUserId: String = "",
   val suggestedUserId: String = "",
   val isSupabaseConnected: Boolean = false,
+  val isInternetAvailable: Boolean = true,
   val isBusy: Boolean = false,
   val errorMessage: String? = null,
   val successMessage: String? = null
@@ -54,7 +57,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private val preferences: PreferencesManager = app.preferences
 
   private val _uiState = MutableStateFlow(
-    MainUiState(isSupabaseConnected = repository.isSupabaseConnected)
+    MainUiState(
+      isSupabaseConnected = repository.isSupabaseConnected,
+      isInternetAvailable = repository.isInternetAvailable
+    )
   )
   val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -62,6 +68,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private var observeJob: Job? = null
 
   init {
+    viewModelScope.launch {
+      repository.internetAvailability.collect { isOnline ->
+        val wasOnline = _uiState.value.isInternetAvailable
+        _uiState.update { it.copy(isInternetAvailable = isOnline) }
+        if (!isOnline && wasOnline) {
+          observeJob?.cancel()
+          backStack.clear()
+          _uiState.update {
+            it.copy(
+              currentUser = null,
+              users = emptyList(),
+              attendance = emptyList(),
+              screen = AppScreen.Login,
+              errorMessage = "Internet is required to use the app."
+            )
+          }
+        } else if (isOnline && !wasOnline && repository.isSupabaseConnected) {
+          initializeApp()
+        }
+      }
+    }
     viewModelScope.launch {
       preferences.languageFlow.collect { lang ->
         _uiState.update { it.copy(language = lang) }
@@ -73,15 +100,44 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private fun initializeApp() {
     viewModelScope.launch {
       _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+      if (!repository.isInternetAvailable || !repository.isSupabaseConnected) {
+        _uiState.update {
+          it.copy(
+            screen = AppScreen.Login,
+            currentUser = null,
+            users = emptyList(),
+            attendance = emptyList(),
+            isBusy = false,
+            errorMessage = if (!repository.isInternetAvailable) {
+              "Internet is required to use the app."
+            } else {
+              "Online service is not configured."
+            }
+          )
+        }
+        return@launch
+      }
       val remembered = repository.lastRememberedUserId()
-      val hasUsers = repository.hasAnyUser()
+      val hasUsers = when (val result = repository.hasAnyUser()) {
+        is AppResult.Success -> result.data
+        is AppResult.Error -> {
+          _uiState.update {
+            it.copy(
+              screen = AppScreen.Login,
+              rememberedUserId = remembered,
+              isBusy = false,
+              errorMessage = result.message
+            )
+          }
+          return@launch
+        }
+      }
       if (!hasUsers) {
-        val suggested = repository.suggestNextId(UserRole.OWNER)
         _uiState.update {
           it.copy(
             screen = AppScreen.FirstRunSetup,
             rememberedUserId = remembered,
-            suggestedUserId = suggested,
+            suggestedUserId = INITIAL_OWNER_USER_ID,
             isBusy = false
           )
         }
@@ -476,7 +532,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         is AppResult.Success -> _uiState.update {
           it.copy(
             isBusy = false,
-            successMessage = if (repository.isSupabaseConnected) "Synced with Supabase" else "Local data refreshed"
+            successMessage = "Synced with Supabase"
           )
         }
         is AppResult.Error -> _uiState.update { it.copy(isBusy = false, errorMessage = res.message) }
