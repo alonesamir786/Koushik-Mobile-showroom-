@@ -100,17 +100,23 @@ class RolePermissionAndAttendanceTest {
       localPhotoPath = null
     ) as AppResult.Success).data
 
-    // Manager CANNOT create Owner or Manager
+    // Managers have the same account-management access as Owners, except they cannot create Owners.
     assertTrue(
       repo.createUser(manager, "OWN002", "Fake Owner", UserRole.OWNER, "9111111111", "1990-01-01", "", "2026-03-01", "Password123", AccountStatus.ACTIVE, null)
         is AppResult.Error
     )
-    assertTrue(
-      repo.createUser(manager, "MGR002", "Another Mgr", UserRole.MANAGER, "9111111112", "1990-01-01", "", "2026-03-01", "Password123", AccountStatus.ACTIVE, null)
-        is AppResult.Error
-    )
+    val otherManager = (repo.createUser(
+      manager, "MGR002", "Another Mgr", UserRole.MANAGER, "9111111112", "1990-01-01", "", "2026-03-01", "Password123", AccountStatus.ACTIVE, null
+    ) as AppResult.Success).data
+    assertTrue(AuthorizationPolicy.canCreateRole(manager, UserRole.MANAGER))
+    assertTrue(AuthorizationPolicy.canCreateRole(manager, UserRole.STAFF))
+    assertTrue(AuthorizationPolicy.canChangeStatus(manager, otherManager))
+    assertTrue(repo.setUserStatus(manager, otherManager, AccountStatus.INACTIVE) is AppResult.Success)
+    assertTrue(AuthorizationPolicy.canRemoveUser(manager, otherManager))
+    assertTrue(repo.removeUser(manager, otherManager) is AppResult.Success)
+    assertTrue(AuthorizationPolicy.canUpdateProfilePhoto(manager, owner))
 
-    // Manager CANNOT remove or deactivate Owner
+    // Owners remain protected for both elevated roles.
     assertTrue(repo.removeUser(manager, owner) is AppResult.Error)
     assertTrue(repo.setUserStatus(manager, owner, AccountStatus.INACTIVE) is AppResult.Error)
 

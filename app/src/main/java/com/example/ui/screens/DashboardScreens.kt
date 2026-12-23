@@ -452,12 +452,12 @@ private fun AdminDashboardScreen(
               }
             }
 
-            if (currentUser.role == UserRole.OWNER) {
+            if (AuthorizationPolicy.canExportReports(currentUser)) {
               item {
                 OutlinedButton(
                   onClick = onOpenReports,
                   shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("owner_reports_button")
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("reports_button")
                 ) {
                   Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(8.dp))
