@@ -10,6 +10,7 @@ import com.example.core.AppResult
 import com.example.core.AttendanceRecord
 import com.example.core.AuthorizationPolicy
 import com.example.core.DateUtils
+import com.example.core.INITIAL_OWNER_USER_ID
 import com.example.core.LocationSnapshot
 import com.example.core.UserProfile
 import com.example.core.UserRole
@@ -90,12 +91,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       val remembered = repository.lastRememberedUserId()
       val hasUsers = repository.hasAnyUser()
       if (!hasUsers) {
-        val suggested = repository.suggestNextId(UserRole.OWNER)
         _uiState.update {
           it.copy(
             screen = AppScreen.FirstRunSetup,
             rememberedUserId = remembered,
-            suggestedUserId = suggested,
+            suggestedUserId = INITIAL_OWNER_USER_ID,
             isBusy = false
           )
         }

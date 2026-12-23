@@ -11,6 +11,8 @@ enum class UserRole(val dbValue: String, val idPrefix: String) {
   }
 }
 
+const val INITIAL_OWNER_USER_ID = "KOUSHIK1"
+
 enum class AccountStatus(val dbValue: String) {
   ACTIVE("active"),
   INACTIVE("inactive");

@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.AppLanguage
 import com.example.core.DateUtils
+import com.example.core.INITIAL_OWNER_USER_ID
 import com.example.core.LocalAppStrings
 import com.example.core.UserRole
 import com.example.ui.components.BackendStatusBadge
@@ -100,7 +101,7 @@ fun FirstRunSetupScreen(
   val scope = rememberCoroutineScope()
 
   var role by remember { mutableStateOf(UserRole.OWNER) }
-  var userId by remember { mutableStateOf(suggestedId.ifBlank { "OWN001" }) }
+  var userId by remember { mutableStateOf(suggestedId.ifBlank { INITIAL_OWNER_USER_ID }) }
   var fullName by remember { mutableStateOf("") }
   var mobile by remember { mutableStateOf("") }
   var dob by remember { mutableStateOf("1995-01-01") }
@@ -180,8 +181,7 @@ fun FirstRunSetupScreen(
               selected = role == UserRole.OWNER,
               onClick = {
                 role = UserRole.OWNER
-                userId = "OWN001"
-                onRoleSelected(UserRole.OWNER)
+                userId = INITIAL_OWNER_USER_ID
               },
               label = { Text(strings.owner) },
               modifier = Modifier.testTag("setup_role_owner")
