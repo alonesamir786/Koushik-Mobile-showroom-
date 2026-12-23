@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -70,7 +71,9 @@ data class AttendanceEntity(
   val checkOutLng: Double?,
   val checkOutAccuracyMeters: Double?,
   val checkOutAddress: String?,
-  val totalDurationMinutes: Int?
+  val totalDurationMinutes: Int?,
+  @ColumnInfo(defaultValue = "1") val checkInSynced: Boolean = true,
+  @ColumnInfo(defaultValue = "1") val checkOutSynced: Boolean = true
 ) {
   fun toDomain(): AttendanceRecord = AttendanceRecord(
     id = id,

@@ -18,6 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -188,7 +189,9 @@ class SupabaseRemoteDataSource(
     lat: Double,
     lng: Double,
     accuracy: Double,
-    address: String
+    address: String,
+    attendanceId: String,
+    eventTimeMillis: Long
   ): AppResult<AttendanceRecord> {
     val payload = JSONObject()
       .put("p_token", token)
@@ -198,6 +201,8 @@ class SupabaseRemoteDataSource(
       .put("p_lng", lng)
       .put("p_accuracy", accuracy)
       .put("p_address", address)
+      .put("p_attendance_id", attendanceId)
+      .put("p_client_time", formatIsoTimestamp(eventTimeMillis))
     return callRpcRaw("kms_check_in", payload) { body -> parseAttendance(JSONObject(body)) }
   }
 
@@ -208,7 +213,9 @@ class SupabaseRemoteDataSource(
     lat: Double,
     lng: Double,
     accuracy: Double,
-    address: String
+    address: String,
+    attendanceId: String,
+    eventTimeMillis: Long
   ): AppResult<AttendanceRecord> {
     val payload = JSONObject()
       .put("p_token", token)
@@ -218,6 +225,8 @@ class SupabaseRemoteDataSource(
       .put("p_lng", lng)
       .put("p_accuracy", accuracy)
       .put("p_address", address)
+      .put("p_attendance_id", attendanceId)
+      .put("p_client_time", formatIsoTimestamp(eventTimeMillis))
     return callRpcRaw("kms_check_out", payload) { body -> parseAttendance(JSONObject(body)) }
   }
 
@@ -338,6 +347,11 @@ class SupabaseRemoteDataSource(
     }
     return null
   }
+
+  private fun formatIsoTimestamp(timestampMillis: Long): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+      timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date(timestampMillis))
 
   private fun extractErrorMessage(body: String, fallback: String): String {
     return runCatching {

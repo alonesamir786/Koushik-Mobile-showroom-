@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import com.example.core.AccountStatus
 import com.example.core.AppResult
 import com.example.core.AttendanceRecord
@@ -16,6 +17,7 @@ import com.example.data.local.toEntity
 import com.example.data.remote.SupabaseRemoteDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,20 +26,23 @@ import java.util.UUID
 /**
  * Unified repository enforcing Owner / Manager / Staff RBAC on EVERY action.
  * Automatically syncs with Supabase RPC + Storage when SUPABASE_URL and
- * SUPABASE_ANON_KEY are configured in Secrets; otherwise runs with full
- * functionality on the encrypted-password Room database.
+ * SUPABASE_ANON_KEY are configured in Secrets; otherwise it uses the local Room database.
  */
 class AttendanceRepository(
   private val database: AppDatabase,
   private val preferences: PreferencesManager,
-  val remote: SupabaseRemoteDataSource = SupabaseRemoteDataSource()
+  val remote: SupabaseRemoteDataSource = SupabaseRemoteDataSource(),
+  private val connectivity: NetworkStatus? = null
 ) {
   private val userDao = database.userDao()
   private val attendanceDao = database.attendanceDao()
 
   val isSupabaseConnected: Boolean get() = remote.isConfigured
+  val isInternetAvailable: Boolean get() = connectivity?.isOnline() ?: true
+  val internetAvailability: Flow<Boolean> = connectivity?.status ?: flowOf(true)
 
   private var activeToken: String? = null
+  private var activeUserId: String? = null
 
   fun observeUsers(): Flow<List<UserProfile>> =
     userDao.observeAllUsers().map { list -> list.map { it.toDomain() } }
@@ -49,7 +54,7 @@ class AttendanceRepository(
     attendanceDao.observeAttendanceForUser(userId).map { list -> list.map { it.toDomain() } }
 
   suspend fun hasAnyUser(): Boolean = withContext(Dispatchers.IO) {
-    if (isSupabaseConnected) {
+    if (isSupabaseConnected && isInternetAvailable) {
       when (val res = remote.hasAnyUser()) {
         is AppResult.Success -> return@withContext res.data
         is AppResult.Error -> Unit
@@ -62,8 +67,9 @@ class AttendanceRepository(
     val stored = preferences.loadSession()
     val userId = stored.userId ?: return@withContext null
     activeToken = stored.token
-    if (isSupabaseConnected && !stored.token.isNullOrBlank()) {
-      syncFromRemote(stored.token)
+    activeUserId = userId
+    if (isSupabaseConnected && isInternetAvailable && !stored.token.isNullOrBlank()) {
+      syncCurrentUserData()
     }
     val user = userDao.getUserById(userId)?.toDomain()
     if (user == null || user.status != AccountStatus.ACTIVE) {
@@ -86,6 +92,11 @@ class AttendanceRepository(
   suspend fun syncCurrentUserData(): AppResult<Unit> = withContext(Dispatchers.IO) {
     val token = activeToken ?: return@withContext AppResult.Success(Unit)
     if (!isSupabaseConnected) return@withContext AppResult.Success(Unit)
+    if (!isInternetAvailable) return@withContext AppResult.Error("Internet connection is unavailable.")
+    when (val pending = syncPendingAttendance(token, activeUserId ?: return@withContext AppResult.Success(Unit))) {
+      is AppResult.Error -> return@withContext pending
+      is AppResult.Success -> Unit
+    }
     syncFromRemote(token)
   }
 
@@ -93,10 +104,23 @@ class AttendanceRepository(
     val usersRes = remote.listUsers(token)
     val attRes = remote.listAttendance(token)
     return if (usersRes is AppResult.Success && attRes is AppResult.Success) {
-      userDao.clearAll()
-      userDao.upsertUsers(usersRes.data.map { it.toEntity(passwordHash = "") })
-      attendanceDao.clearAll()
-      attendanceDao.upsertAll(attRes.data.map { it.toEntity() })
+      val pending = attendanceDao.getPendingSync()
+      val pendingUserIds = pending.map { it.userId }.distinct()
+      val cachedPendingUsers = userDao.getUsersByIds(pendingUserIds)
+      val remoteUsers = usersRes.data.map { it.toEntity(passwordHash = "") }
+      val remoteUserIds = remoteUsers.mapTo(mutableSetOf()) { it.userId }
+      val retainedUsers = cachedPendingUsers.filterNot { it.userId in remoteUserIds }
+      val pendingDates = pending.mapTo(mutableSetOf()) { it.userId to it.attendanceDate }
+      val remoteAttendance = attRes.data
+        .filterNot { (it.userId to it.attendanceDate) in pendingDates }
+        .map { it.toEntity() }
+
+      database.withTransaction {
+        userDao.clearAll()
+        userDao.upsertUsers(remoteUsers + retainedUsers)
+        attendanceDao.clearAll()
+        attendanceDao.upsertAll(remoteAttendance + pending)
+      }
       AppResult.Success(Unit)
     } else {
       val msg = (usersRes as? AppResult.Error)?.message
@@ -129,6 +153,9 @@ class AttendanceRepository(
     }
 
     if (isSupabaseConnected) {
+      if (!isInternetAvailable) {
+        return@withContext AppResult.Error("An internet connection is required to create the first account.")
+      }
       val remotePhotoUrl = uploadPhotoIfPossible(localPhotoPath, "profiles/$cleanId.jpg")
       return@withContext when (
         val res = remote.bootstrapFirstUser(
@@ -145,8 +172,9 @@ class AttendanceRepository(
       ) {
         is AppResult.Success -> {
           activeToken = res.data.token
+          activeUserId = res.data.user.userId
           preferences.saveSession(res.data.user.userId, res.data.token, true)
-          syncFromRemote(res.data.token)
+          syncCurrentUserData()
           AppResult.Success(res.data.user)
         }
         is AppResult.Error -> res
@@ -173,6 +201,7 @@ class AttendanceRepository(
     userDao.insertUser(entity)
     val token = SecurityUtils.generateSessionToken()
     activeToken = token
+    activeUserId = cleanId
     preferences.saveSession(cleanId, token, true)
     AppResult.Success(entity.toDomain())
   }
@@ -188,11 +217,15 @@ class AttendanceRepository(
     }
 
     if (isSupabaseConnected) {
+      if (!isInternetAvailable) {
+        return@withContext AppResult.Error("An internet connection is required to log in.")
+      }
       return@withContext when (val res = remote.login(cleanId, password)) {
         is AppResult.Success -> {
           activeToken = res.data.token
+          activeUserId = res.data.user.userId
           preferences.saveSession(res.data.user.userId, res.data.token, rememberMe)
-          syncFromRemote(res.data.token)
+          syncCurrentUserData()
           AppResult.Success(res.data.user)
         }
         is AppResult.Error -> res
@@ -209,6 +242,7 @@ class AttendanceRepository(
     }
     val token = SecurityUtils.generateSessionToken()
     activeToken = token
+    activeUserId = cleanId
     preferences.saveSession(cleanId, token, rememberMe)
     AppResult.Success(entity.toDomain())
   }
@@ -219,6 +253,7 @@ class AttendanceRepository(
       remote.logout(token)
     }
     activeToken = null
+    activeUserId = null
     preferences.clearSession()
   }
 
@@ -234,6 +269,9 @@ class AttendanceRepository(
     }
     if (newPassword.length < 8) {
       return@withContext AppResult.Error("New password must be at least 8 characters")
+    }
+    if (!isInternetAvailable) {
+      return@withContext AppResult.Error("An internet connection is required to change passwords.")
     }
 
     if (isSupabaseConnected) {
@@ -256,6 +294,9 @@ class AttendanceRepository(
   ): AppResult<Unit> = withContext(Dispatchers.IO) {
     if (newPassword.length < 8) {
       return@withContext AppResult.Error("New password must be at least 8 characters")
+    }
+    if (!isInternetAvailable) {
+      return@withContext AppResult.Error("An internet connection is required to reset passwords.")
     }
     if (isSupabaseConnected) {
       val token = activeToken ?: return@withContext AppResult.Error("Session expired")
@@ -285,6 +326,9 @@ class AttendanceRepository(
   ): AppResult<UserProfile> = withContext(Dispatchers.IO) {
     if (!AuthorizationPolicy.canCreateRole(actor, role)) {
       return@withContext AppResult.Error("Permission denied for creating ${role.dbValue} account")
+    }
+    if (!isInternetAvailable) {
+      return@withContext AppResult.Error("An internet connection is required to create accounts.")
     }
     val cleanId = userId.trim().uppercase()
     if (cleanId.isBlank() || fullName.isBlank() || mobile.isBlank() || dob.isBlank()) {
@@ -349,6 +393,9 @@ class AttendanceRepository(
     if (!AuthorizationPolicy.canChangeStatus(actor, target)) {
       return@withContext AppResult.Error("Permission denied: cannot modify ${target.role.dbValue} status")
     }
+    if (!isInternetAvailable) {
+      return@withContext AppResult.Error("An internet connection is required to change account status.")
+    }
     if (isSupabaseConnected) {
       val token = activeToken ?: return@withContext AppResult.Error("Session expired")
       val res = remote.setUserStatus(token, target.userId, newStatus)
@@ -365,6 +412,9 @@ class AttendanceRepository(
     withContext(Dispatchers.IO) {
       if (!AuthorizationPolicy.canRemoveUser(actor, target)) {
         return@withContext AppResult.Error("Permission denied: cannot remove ${target.role.dbValue} account")
+      }
+      if (!isInternetAvailable) {
+        return@withContext AppResult.Error("An internet connection is required to delete accounts.")
       }
       if (isSupabaseConnected) {
         val token = activeToken ?: return@withContext AppResult.Error("Session expired")
@@ -385,6 +435,9 @@ class AttendanceRepository(
   ): AppResult<String> = withContext(Dispatchers.IO) {
     if (!AuthorizationPolicy.canUpdateProfilePhoto(actor, target)) {
       return@withContext AppResult.Error("Permission denied")
+    }
+    if (!isInternetAvailable) {
+      return@withContext AppResult.Error("An internet connection is required to update profile photos.")
     }
     if (isSupabaseConnected) {
       val token = activeToken ?: return@withContext AppResult.Error("Session expired")
@@ -418,28 +471,6 @@ class AttendanceRepository(
       return@withContext AppResult.Error("Already checked in today")
     }
 
-    if (isSupabaseConnected) {
-      val token = activeToken ?: return@withContext AppResult.Error("Session expired")
-      val remotePhoto = uploadPhotoIfPossible(photoPath, "checkins/${actor.userId}_${dateIso}_in.jpg")
-      return@withContext when (
-        val res = remote.checkIn(
-          token = token,
-          dateIso = dateIso,
-          photoUrl = remotePhoto,
-          lat = location.latitude,
-          lng = location.longitude,
-          accuracy = location.accuracyMeters,
-          address = location.address
-        )
-      ) {
-        is AppResult.Success -> {
-          attendanceDao.upsertAll(listOf(res.data.toEntity()))
-          res
-        }
-        is AppResult.Error -> res
-      }
-    }
-
     val record = AttendanceRecord(
       id = UUID.randomUUID().toString(),
       userId = actor.userId,
@@ -458,7 +489,36 @@ class AttendanceRepository(
       checkOutAddress = null,
       totalDurationMinutes = null
     )
-    attendanceDao.insert(record.toEntity())
+
+    if (isSupabaseConnected && isInternetAvailable) {
+      val token = activeToken ?: return@withContext AppResult.Error("Session expired")
+      val remotePhoto = uploadPhotoIfPossible(photoPath, "checkins/${actor.userId}_${dateIso}_in.jpg")
+      return@withContext when (
+        val res = remote.checkIn(
+          token = token,
+          dateIso = dateIso,
+          photoUrl = remotePhoto,
+          lat = location.latitude,
+          lng = location.longitude,
+          accuracy = location.accuracyMeters,
+          address = location.address,
+          attendanceId = record.id,
+          eventTimeMillis = timestampMillis
+        )
+      ) {
+        is AppResult.Success -> {
+          attendanceDao.upsertAll(listOf(res.data.toEntity()))
+          res
+        }
+        is AppResult.Error -> {
+          if (isInternetAvailable) return@withContext res
+          attendanceDao.insert(record.toEntity().copy(checkInSynced = false))
+          AppResult.Success(record)
+        }
+      }
+    }
+
+    attendanceDao.insert(record.toEntity().copy(checkInSynced = !isSupabaseConnected))
     AppResult.Success(record)
   }
 
@@ -480,7 +540,7 @@ class AttendanceRepository(
       return@withContext AppResult.Error("Already checked out today")
     }
 
-    if (isSupabaseConnected) {
+    if (isSupabaseConnected && isInternetAvailable) {
       val token = activeToken ?: return@withContext AppResult.Error("Session expired")
       val remotePhoto = uploadPhotoIfPossible(photoPath, "checkouts/${actor.userId}_${dateIso}_out.jpg")
       return@withContext when (
@@ -491,14 +551,30 @@ class AttendanceRepository(
           lat = location.latitude,
           lng = location.longitude,
           accuracy = location.accuracyMeters,
-          address = location.address
+          address = location.address,
+          attendanceId = existing.id,
+          eventTimeMillis = timestampMillis
         )
       ) {
         is AppResult.Success -> {
           attendanceDao.upsertAll(listOf(res.data.toEntity()))
           res
         }
-        is AppResult.Error -> res
+        is AppResult.Error -> {
+          if (isInternetAvailable) return@withContext res
+          val offlineUpdate = existing.copy(
+            checkOutTimeMillis = timestampMillis,
+            checkOutPhotoPath = photoPath,
+            checkOutLat = location.latitude,
+            checkOutLng = location.longitude,
+            checkOutAccuracyMeters = location.accuracyMeters,
+            checkOutAddress = location.address,
+            totalDurationMinutes = DateUtils.minutesBetween(checkInTime, timestampMillis),
+            checkOutSynced = false
+          )
+          attendanceDao.update(offlineUpdate)
+          AppResult.Success(offlineUpdate.toDomain())
+        }
       }
     }
 
@@ -510,7 +586,8 @@ class AttendanceRepository(
       checkOutLng = location.longitude,
       checkOutAccuracyMeters = location.accuracyMeters,
       checkOutAddress = location.address,
-      totalDurationMinutes = duration
+      totalDurationMinutes = duration,
+      checkOutSynced = !isSupabaseConnected
     )
     attendanceDao.update(updated)
     AppResult.Success(updated.toDomain())
@@ -520,6 +597,9 @@ class AttendanceRepository(
     withContext(Dispatchers.IO) {
       if (!AuthorizationPolicy.canDeleteAttendance(actor)) {
         return@withContext AppResult.Error("Permission denied: only Owner or Manager can delete attendance")
+      }
+      if (!isInternetAvailable) {
+        return@withContext AppResult.Error("An internet connection is required to delete attendance.")
       }
       if (isSupabaseConnected) {
         val token = activeToken ?: return@withContext AppResult.Error("Session expired")
@@ -532,6 +612,93 @@ class AttendanceRepository(
       attendanceDao.deleteById(recordId)
       AppResult.Success(Unit)
     }
+
+  private suspend fun syncPendingAttendance(token: String, userId: String): AppResult<Unit> {
+    val pending = attendanceDao.getPendingSync().filter { it.userId == userId }
+    for (record in pending) {
+      var current = record
+
+      if (!current.checkInSynced) {
+        val checkInTime = current.checkInTimeMillis
+          ?: return AppResult.Error("Pending attendance is missing its check-in time.")
+        val photo = uploadPendingPhoto(
+          current.checkInPhotoPath,
+          "checkins/${current.userId}_${current.attendanceDate}_in.jpg"
+        )
+        if (photo is AppResult.Error) return photo
+        when (
+          val result = remote.checkIn(
+            token = token,
+            dateIso = current.attendanceDate,
+            photoUrl = (photo as AppResult.Success).data,
+            lat = current.checkInLat ?: 0.0,
+            lng = current.checkInLng ?: 0.0,
+            accuracy = current.checkInAccuracyMeters ?: 0.0,
+            address = current.checkInAddress.orEmpty(),
+            attendanceId = current.id,
+            eventTimeMillis = checkInTime
+          )
+        ) {
+          is AppResult.Error -> return result
+          is AppResult.Success -> {
+            val remoteRecord = result.data.copy(
+              checkOutTimeMillis = current.checkOutTimeMillis,
+              checkOutPhotoPath = current.checkOutPhotoPath,
+              checkOutLat = current.checkOutLat,
+              checkOutLng = current.checkOutLng,
+              checkOutAccuracyMeters = current.checkOutAccuracyMeters,
+              checkOutAddress = current.checkOutAddress,
+              totalDurationMinutes = current.totalDurationMinutes
+            )
+            current = remoteRecord.toEntity().copy(
+              checkInSynced = true,
+              checkOutSynced = current.checkOutSynced
+            )
+            attendanceDao.upsertAll(listOf(current))
+          }
+        }
+      }
+
+      if (current.checkOutTimeMillis != null && !current.checkOutSynced) {
+        val checkOutTime = current.checkOutTimeMillis
+        val photo = uploadPendingPhoto(
+          current.checkOutPhotoPath,
+          "checkouts/${current.userId}_${current.attendanceDate}_out.jpg"
+        )
+        if (photo is AppResult.Error) return photo
+        when (
+          val result = remote.checkOut(
+            token = token,
+            dateIso = current.attendanceDate,
+            photoUrl = (photo as AppResult.Success).data,
+            lat = current.checkOutLat ?: 0.0,
+            lng = current.checkOutLng ?: 0.0,
+            accuracy = current.checkOutAccuracyMeters ?: 0.0,
+            address = current.checkOutAddress.orEmpty(),
+            attendanceId = current.id,
+            eventTimeMillis = checkOutTime
+          )
+        ) {
+          is AppResult.Error -> return result
+          is AppResult.Success -> {
+            current = result.data.toEntity()
+            attendanceDao.upsertAll(listOf(current))
+          }
+        }
+      }
+    }
+    return AppResult.Success(Unit)
+  }
+
+  private suspend fun uploadPendingPhoto(localPath: String?, objectPath: String): AppResult<String?> {
+    if (localPath.isNullOrBlank()) return AppResult.Success(null)
+    val file = File(localPath)
+    if (!file.exists()) return AppResult.Error("Pending attendance photo is missing from this device.")
+    return when (val result = remote.uploadPhoto(file, objectPath)) {
+      is AppResult.Success -> AppResult.Success(result.data)
+      is AppResult.Error -> result
+    }
+  }
 
   private suspend fun uploadPhotoIfPossible(localPath: String?, objectPath: String): String? {
     if (localPath.isNullOrBlank()) return null

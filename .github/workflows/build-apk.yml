@@ -57,6 +57,9 @@ jobs:
             echo "No Supabase secrets set; building with local database defaults"
           fi
 
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Build Debug APK
         run: |
           chmod +x gradlew

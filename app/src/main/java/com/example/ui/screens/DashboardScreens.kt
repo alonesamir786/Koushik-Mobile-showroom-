@@ -100,6 +100,7 @@ fun RoleDashboardScreen(
   attendance: List<AttendanceRecord>,
   language: AppLanguage,
   isSupabaseConnected: Boolean,
+  isInternetAvailable: Boolean,
   onToggleLanguage: () -> Unit,
   onRefresh: () -> Unit,
   onOpenProfile: (String) -> Unit,
@@ -117,6 +118,7 @@ fun RoleDashboardScreen(
       attendance = attendance,
       language = language,
       isSupabaseConnected = isSupabaseConnected,
+      isInternetAvailable = isInternetAvailable,
       onToggleLanguage = onToggleLanguage,
       onRefresh = onRefresh,
       onOpenProfile = { onOpenProfile(currentUser.userId) },
@@ -130,6 +132,7 @@ fun RoleDashboardScreen(
       attendance = attendance,
       language = language,
       isSupabaseConnected = isSupabaseConnected,
+      isInternetAvailable = isInternetAvailable,
       onToggleLanguage = onToggleLanguage,
       onRefresh = onRefresh,
       onOpenProfile = onOpenProfile,
@@ -151,6 +154,7 @@ private fun AdminDashboardScreen(
   attendance: List<AttendanceRecord>,
   language: AppLanguage,
   isSupabaseConnected: Boolean,
+  isInternetAvailable: Boolean,
   onToggleLanguage: () -> Unit,
   onRefresh: () -> Unit,
   onOpenProfile: (String) -> Unit,
@@ -315,7 +319,7 @@ private fun AdminDashboardScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
-              BackendStatusBadge(isSupabase = isSupabaseConnected)
+              BackendStatusBadge(isSupabase = isSupabaseConnected, isOnline = isInternetAvailable)
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconButton(onClick = onRefresh, modifier = Modifier.testTag("dashboard_refresh_button")) {
                   Icon(Icons.Outlined.Refresh, contentDescription = strings.refresh)
@@ -606,6 +610,7 @@ private fun StaffDashboardScreen(
   attendance: List<AttendanceRecord>,
   language: AppLanguage,
   isSupabaseConnected: Boolean,
+  isInternetAvailable: Boolean,
   onToggleLanguage: () -> Unit,
   onRefresh: () -> Unit,
   onOpenProfile: () -> Unit,
@@ -634,7 +639,7 @@ private fun StaffDashboardScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          BackendStatusBadge(isSupabase = isSupabaseConnected)
+          BackendStatusBadge(isSupabase = isSupabaseConnected, isOnline = isInternetAvailable)
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRefresh) {
               Icon(Icons.Outlined.Refresh, contentDescription = strings.refresh)

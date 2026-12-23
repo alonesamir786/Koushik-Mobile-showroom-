@@ -80,6 +80,7 @@ fun FirstRunSetupScreen(
   language: AppLanguage,
   isSupabaseConnected: Boolean,
   isBusy: Boolean,
+  isInternetAvailable: Boolean = true,
   onToggleLanguage: () -> Unit,
   onRoleSelected: (UserRole) -> Unit,
   onSubmit: (
@@ -142,7 +143,7 @@ fun FirstRunSetupScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        BackendStatusBadge(isSupabase = isSupabaseConnected)
+        BackendStatusBadge(isSupabase = isSupabaseConnected, isOnline = isInternetAvailable)
         LanguageToggleChip(language = language, onToggle = onToggleLanguage)
       }
       Spacer(Modifier.height(12.dp))
@@ -298,6 +299,7 @@ fun LoginScreen(
   language: AppLanguage,
   isSupabaseConnected: Boolean,
   isBusy: Boolean,
+  isInternetAvailable: Boolean = true,
   onToggleLanguage: () -> Unit,
   onLogin: (userId: String, password: String, rememberMe: Boolean) -> Unit,
   onForgotPassword: () -> Unit
@@ -334,7 +336,7 @@ fun LoginScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        BackendStatusBadge(isSupabase = isSupabaseConnected)
+        BackendStatusBadge(isSupabase = isSupabaseConnected, isOnline = isInternetAvailable)
         LanguageToggleChip(language = language, onToggle = onToggleLanguage)
       }
       Spacer(Modifier.height(16.dp))

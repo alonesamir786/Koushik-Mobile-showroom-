@@ -9,11 +9,15 @@ import com.example.core.AuthorizationPolicy
 import com.example.core.DateUtils
 import com.example.core.LocationSnapshot
 import com.example.core.SecurityUtils
+import com.example.core.UserProfile
 import com.example.core.UserRole
 import com.example.data.AttendanceRepository
+import com.example.data.NetworkStatus
 import com.example.data.local.AppDatabase
 import com.example.data.local.PreferencesManager
+import com.example.data.local.UserEntity
 import com.example.data.remote.SupabaseRemoteDataSource
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -167,5 +171,91 @@ class RolePermissionAndAttendanceTest {
     assertEquals("KMS001", DateUtils.nextUserId(UserRole.STAFF, emptyList()))
     assertEquals("KMS003", DateUtils.nextUserId(UserRole.STAFF, listOf("OWN001", "MGR001", "KMS001", "KMS002")))
     assertEquals("MGR002", DateUtils.nextUserId(UserRole.MANAGER, listOf("OWN001", "MGR001")))
+  }
+
+  @Test
+  fun `offline attendance is saved for sync and account management is blocked`() = runTest {
+    val offlineNetwork = object : NetworkStatus {
+      override fun isOnline() = false
+      override val status = flowOf(false)
+    }
+    val offlinePreferences = PreferencesManager(ApplicationProvider.getApplicationContext())
+    val offlineRepo = AttendanceRepository(
+      database = db,
+      preferences = offlinePreferences,
+      remote = SupabaseRemoteDataSource(
+        baseUrl = "https://example.supabase.co",
+        anonKey = "public-test-anon-key"
+      ),
+      connectivity = offlineNetwork
+    )
+    val manager = UserProfile(
+      userId = "MGR001",
+      fullName = "Showroom Manager",
+      role = UserRole.MANAGER,
+      mobileNumber = "9000000001",
+      dateOfBirth = "1992-05-10",
+      address = "",
+      joiningDate = "2026-02-01",
+      profilePhotoPath = null,
+      status = AccountStatus.ACTIVE
+    )
+    db.userDao().insertUser(
+      UserEntity(
+        userId = manager.userId,
+        fullName = manager.fullName,
+        role = manager.role.dbValue,
+        mobileNumber = manager.mobileNumber,
+        dateOfBirth = manager.dateOfBirth,
+        address = manager.address,
+        joiningDate = manager.joiningDate,
+        profilePhotoPath = null,
+        passwordHash = "",
+        status = manager.status.dbValue,
+        createdBy = null,
+        createdAtMillis = 0L
+      )
+    )
+    offlinePreferences.saveSession(manager.userId, "offline-session-token", true)
+    offlineRepo.restoreSession()
+
+    val target = manager.copy(
+      userId = "KMS001",
+      fullName = "Staff Member",
+      role = UserRole.STAFF
+    )
+    assertTrue(
+      offlineRepo.createUser(
+        actor = manager,
+        userId = "MGR002",
+        fullName = "Another Manager",
+        role = UserRole.MANAGER,
+        mobile = "9000000002",
+        dob = "1995-01-01",
+        address = "",
+        joiningDate = "2026-02-01",
+        password = "ManagerPassword1",
+        status = AccountStatus.ACTIVE,
+        localPhotoPath = null
+      ) is AppResult.Error
+    )
+    assertTrue(offlineRepo.removeUser(manager, target) is AppResult.Error)
+    assertTrue(offlineRepo.setUserStatus(manager, target, AccountStatus.INACTIVE) is AppResult.Error)
+
+    val location = LocationSnapshot(22.4, 87.86, 10.0, "Mecheda")
+    val checkIn = offlineRepo.recordCheckIn(
+      manager, null, location, dateIso = "2026-12-23", timestampMillis = 1_000_000L
+    )
+    assertTrue(checkIn is AppResult.Success)
+    val checkOut = offlineRepo.recordCheckOut(
+      manager, null, location, dateIso = "2026-12-23", timestampMillis = 1_540_000L
+    )
+    assertTrue(checkOut is AppResult.Success)
+
+    val pending = db.attendanceDao().getPendingSync().single()
+    assertFalse(pending.checkInSynced)
+    assertFalse(pending.checkOutSynced)
+    assertEquals(1_000_000L, pending.checkInTimeMillis ?: -1L)
+    assertEquals(1_540_000L, pending.checkOutTimeMillis ?: -1L)
   }
 }

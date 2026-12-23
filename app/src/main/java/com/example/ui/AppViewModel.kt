@@ -13,6 +13,7 @@ import com.example.core.DateUtils
 import com.example.core.LocationSnapshot
 import com.example.core.UserProfile
 import com.example.core.UserRole
+import com.example.core.stringsFor
 import com.example.data.AttendanceRepository
 import com.example.data.local.PreferencesManager
 import kotlinx.coroutines.Job
@@ -43,6 +44,7 @@ data class MainUiState(
   val rememberedUserId: String = "",
   val suggestedUserId: String = "",
   val isSupabaseConnected: Boolean = false,
+  val isInternetAvailable: Boolean = true,
   val isBusy: Boolean = false,
   val errorMessage: String? = null,
   val successMessage: String? = null
@@ -54,7 +56,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private val preferences: PreferencesManager = app.preferences
 
   private val _uiState = MutableStateFlow(
-    MainUiState(isSupabaseConnected = repository.isSupabaseConnected)
+    MainUiState(
+      isSupabaseConnected = repository.isSupabaseConnected,
+      isInternetAvailable = repository.isInternetAvailable
+    )
   )
   val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -62,6 +67,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private var observeJob: Job? = null
 
   init {
+    viewModelScope.launch {
+      repository.internetAvailability.collect { isOnline ->
+        val wasOnline = _uiState.value.isInternetAvailable
+        _uiState.update { it.copy(isInternetAvailable = isOnline) }
+        if (isOnline && !wasOnline && repository.isSupabaseConnected && _uiState.value.currentUser != null) {
+          syncData()
+        }
+      }
+    }
     viewModelScope.launch {
       preferences.languageFlow.collect { lang ->
         _uiState.update { it.copy(language = lang) }
@@ -444,7 +458,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
               screen = AppScreen.Dashboard,
               isBusy = false,
-              successMessage = if (isCheckOut) {
+              successMessage = if (!repository.isInternetAvailable && repository.isSupabaseConnected) {
+                stringsFor(_uiState.value.language).attendanceSavedOffline
+              } else if (!repository.isInternetAvailable) {
+                stringsFor(_uiState.value.language).attendanceSavedLocalOnly
+              } else if (isCheckOut) {
                 "Checked out! Working time: ${DateUtils.formatDuration(res.data.totalDurationMinutes)}"
               } else {
                 "Checked in at ${DateUtils.formatTime(res.data.checkInTimeMillis)}"

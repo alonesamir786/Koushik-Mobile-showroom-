@@ -158,10 +158,15 @@ fun LanguageToggleChip(
 }
 
 @Composable
-fun BackendStatusBadge(isSupabase: Boolean, modifier: Modifier = Modifier) {
+fun BackendStatusBadge(
+  isSupabase: Boolean,
+  isOnline: Boolean = true,
+  modifier: Modifier = Modifier
+) {
   val strings = LocalAppStrings.current
-  val bg = if (isSupabase) PresentGreenBg else MaterialTheme.colorScheme.primaryContainer
-  val fg = if (isSupabase) PresentGreen else MaterialTheme.colorScheme.primary
+  val isSupabaseOnline = isSupabase && isOnline
+  val bg = if (isSupabaseOnline) PresentGreenBg else MaterialTheme.colorScheme.primaryContainer
+  val fg = if (isSupabaseOnline) PresentGreen else MaterialTheme.colorScheme.primary
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(50),
@@ -173,13 +178,17 @@ fun BackendStatusBadge(isSupabase: Boolean, modifier: Modifier = Modifier) {
       horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
       Icon(
-        imageVector = if (isSupabase) Icons.Outlined.CloudDone else Icons.Outlined.Storage,
+        imageVector = if (isSupabaseOnline) Icons.Outlined.CloudDone else Icons.Outlined.Storage,
         contentDescription = null,
         modifier = Modifier.size(14.dp),
         tint = fg
       )
       Text(
-        text = if (isSupabase) strings.supabaseModeBadge else strings.localModeBadge,
+        text = when {
+          !isSupabase -> strings.localModeBadge
+          isOnline -> strings.supabaseModeBadge
+          else -> strings.offlineModeBadge
+        },
         style = MaterialTheme.typography.labelSmall,
         color = fg,
         fontWeight = FontWeight.SemiBold
