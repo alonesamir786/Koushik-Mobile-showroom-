@@ -1,0 +1,6 @@
+{
+  "name": "Koushik Mobile",
+  "description": "Complete Staff Management and Attendance application for KOUSHIK MOBILE SHOWROOM with role-based Owner, Manager, and Staff dashboards, live selfie check-in/out, GPS tracking, bilingual English & Bengali UI, PDF/CSV reports, and Supabase backend integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
