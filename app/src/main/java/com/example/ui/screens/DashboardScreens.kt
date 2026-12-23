@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
@@ -59,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -372,6 +376,9 @@ private fun AdminDashboardScreen(
                   Spacer(Modifier.width(6.dp))
                   Text(strings.myProfile, fontWeight = FontWeight.SemiBold)
                 }
+                ApkDownloadButton(
+                  modifier = Modifier.fillMaxWidth().testTag("download_apk_button")
+                )
 
                 if (currentUser.role == UserRole.OWNER) {
                   Text(
@@ -676,6 +683,9 @@ private fun StaffDashboardScreen(
               Spacer(Modifier.width(6.dp))
               Text(strings.myProfile, fontWeight = FontWeight.SemiBold)
             }
+            ApkDownloadButton(
+              modifier = Modifier.fillMaxWidth().testTag("staff_download_apk_button")
+            )
           }
         }
       }
@@ -879,6 +889,24 @@ private fun ManagedUserCard(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun ApkDownloadButton(modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  val strings = LocalAppStrings.current
+  OutlinedButton(
+    onClick = {
+      val url = "https://raw.githubusercontent.com/alonesamir786/Koushik-Mobile-showroom-/main/apk-download/Koushik-Mobile-APK/app-debug.apk"
+      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    },
+    shape = RoundedCornerShape(12.dp),
+    modifier = modifier
+  ) {
+    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text(strings.downloadApk, fontWeight = FontWeight.SemiBold)
   }
 }
 
