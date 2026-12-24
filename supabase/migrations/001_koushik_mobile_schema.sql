@@ -645,7 +645,7 @@ GRANT EXECUTE ON FUNCTION public.kms_login(TEXT,TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kms_reset_password(TEXT,DATE,TEXT,TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kms_change_password(TEXT,TEXT,TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kms_list_users(TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.kms_create_user(TEXT,TEXT,TEXT,TEXT,DATE,TEXT,DATE,TEXT,TEXT,TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.kms_create_user(TEXT,TEXT,TEXT,TEXT,TEXT,DATE,TEXT,DATE,TEXT,TEXT,TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kms_set_user_status(TEXT,TEXT,TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kms_remove_user(TEXT,TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kms_update_photo(TEXT,TEXT,TEXT) TO anon, authenticated;
